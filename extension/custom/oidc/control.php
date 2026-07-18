@@ -14,10 +14,12 @@ class oidc extends control
             $_REQUEST[$key] = $value;
         }
 
-        $referer = $this->server->http_referer;
-        if(empty($referer)) {
-            $referer = $_REQUEST['referer'];
+        // Prefer the explicit callback parameter so the identity provider's HTTP Referer cannot override it.
+        $referer = isset($_REQUEST['referer']) ? $_REQUEST['referer'] : '';
+        if (empty($referer)) {
+            $referer = $this->server->http_referer;
         }
+        $referer = $this->normalizeLocalReferer($referer);
 
         $last = $this->server->request_time;
 
@@ -33,14 +35,10 @@ class oidc extends control
             $oidc->setHttpUpgradeInsecureRequests(false);
         }
 
-        $uriPath = '';
-        if (!empty($referer)) {
-            $uriPath = parse_url($referer, PHP_URL_PATH);
-        }
-        if(empty($uriPath)) {
+        if (empty($referer)) {
             $oidc->setRedirectURL(common::getSysURL() . inlink('login'));
         } else {
-            $oidc->setRedirectURL(common::getSysURL() . inlink('login') . "?referer=" . urlencode($uriPath));
+            $oidc->setRedirectURL(common::getSysURL() . inlink('login') . "?referer=" . urlencode($referer));
         }
 
         try {
@@ -110,10 +108,120 @@ class oidc extends control
         $this->app->user = $this->session->user;
         $this->loadModel('action')->create('user', $dbuser->id, 'login');
 
-        if (empty($referer)) {
-            echo js::locate($this->createLink($this->config->default->module), 'parent');
-        } else {
-            $this->locate($referer);
+        $target = $this->resolveRedirectTarget($referer);
+        if (empty($target)) {
+            $target = $this->createLink($this->config->default->module);
         }
+
+        echo js::locate($target, 'parent');
+    }
+
+    /**
+     * Normalize a referer to a local path. An empty result means it is not trusted.
+     */
+    private function normalizeLocalReferer($referer)
+    {
+        if (empty($referer) || !is_string($referer)) {
+            return '';
+        }
+
+        $referer = trim($referer);
+        if (preg_match('/[\x00-\x1F\x7F]/', $referer) || strpos($referer, '\\') !== false) {
+            return '';
+        }
+
+        $parts = parse_url($referer);
+        if ($parts === false) {
+            return '';
+        }
+
+        // Full URLs are accepted only when they point to the current ZenTao host.
+        if (isset($parts['host'])) {
+            $sysURLParts = parse_url(common::getSysURL());
+            if (empty($sysURLParts['host']) || strcasecmp($parts['host'], $sysURLParts['host']) !== 0) {
+                return '';
+            }
+        }
+
+        $path = isset($parts['path']) ? $parts['path'] : '/';
+        if (empty($path)) {
+            $path = '/';
+        }
+
+        // Only root-relative paths are allowed; protocol-relative URLs are rejected.
+        if ($path[0] !== '/' || strpos($path, '//') === 0) {
+            return '';
+        }
+
+        if (!empty($parts['query'])) {
+            $path .= '?' . $parts['query'];
+        }
+
+        return $path;
+    }
+
+    /**
+     * Resolve ZenTao's login URL to the business page encoded in its referer argument.
+     */
+    private function resolveRedirectTarget($referer)
+    {
+        $referer = $this->normalizeLocalReferer($referer);
+        if (empty($referer)) {
+            return '';
+        }
+
+        $parts = parse_url($referer);
+        $path = isset($parts['path']) ? $parts['path'] : '';
+
+        // PATH_INFO mode, for example: /user-login-Lw==.html.
+        if (preg_match('~(?:^|/)user-login-([A-Za-z0-9_-]+={0,2})\.html$~i', $path, $matches)) {
+            return $this->decodeLoginReferer($matches[1]);
+        }
+
+        // GET mode, for example: /index.php?m=user&f=login&referer=Lw==.
+        $query = array();
+        if (!empty($parts['query'])) {
+            parse_str($parts['query'], $query);
+        }
+
+        if (
+            isset($query['m'], $query['f']) &&
+            strtolower($query['m']) === 'user' &&
+            strtolower($query['f']) === 'login'
+        ) {
+            if (!empty($query['referer'])) {
+                return $this->decodeLoginReferer($query['referer']);
+            }
+
+            return '';
+        }
+
+        // Never return to an authentication endpoint after OIDC has succeeded.
+        if (preg_match('~/(?:user|oidc)-login(?:-|\.html|$)~i', $path)) {
+            return '';
+        }
+
+        return $referer;
+    }
+
+    /**
+     * Decode the URL-safe Base64 referer embedded in a ZenTao login URL.
+     */
+    private function decodeLoginReferer($encodedReferer)
+    {
+        $encodedReferer = rawurldecode($encodedReferer);
+        $encodedReferer = strtr($encodedReferer, '-_', '+/');
+
+        $remainder = strlen($encodedReferer) % 4;
+        if ($remainder !== 0) {
+            $encodedReferer .= str_repeat('=', 4 - $remainder);
+        }
+
+        $decoded = base64_decode($encodedReferer, true);
+        if ($decoded === false) {
+            return '';
+        }
+
+        return $this->normalizeLocalReferer($decoded);
     }
 }
