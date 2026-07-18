@@ -17,3 +17,21 @@
     * 将Keycloak中client的advanced选项中的`Exclude Issuer From Authentication Response`选项打开。   
    ![img.jpg](images/img_3.jpg)
 8. 重启禅道后，点击`单点登录`按钮，在Keycloak中输入账号登录。
+
+## 角色和分组映射
+
+`adminRoleName` 用于配置可获得禅道管理员身份的授权标识列表。插件按以下顺序读取授权标识，并将其合并到统一的 `authorities` 集合：
+
+1. Keycloak 的 `realm_access.roles`；
+2. Casdoor 的 `groups`；
+3. Casdoor 的 `roles`，角色对象使用其 `name` 字段。
+
+只要 `authorities` 集合中的任一元素也在 `adminRoleName` 授权标识列表中存在，即视为拥有管理员身份。例如：
+
+```php
+$config->oidc->adminRoleName = array(
+    "zentao_admin",
+    "owner/zentao-admin",
+    "role_zentao-admin"
+);
+```

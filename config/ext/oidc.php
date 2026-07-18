@@ -10,7 +10,7 @@ $config->oidc->clientSecret = "";
 // OpenID Connect scopes requested during login.
 $config->oidc->scopes = array("openid", "profile", "email");
 // Role name for administrator users
-$config->oidc->adminRoleName = "zentao_admin";
+$config->oidc->adminRoleName = array("zentao_admin");
 
 // Disable auth server SSL verification. Set to true only for test purpose.
 $config->oidc->disableSSLVerify = false;

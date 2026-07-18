@@ -47,7 +47,9 @@ class oidc extends control
             $oidc->authenticate();
 
             $accessToken = $oidc->getAccessTokenPayload();
-            $roles = $accessToken->realm_access->roles;
+
+            // Extract a unified authority list from OIDC access-token claims.
+            $authorities = $this->extractAuthorities($accessToken);
 
             $user = $oidc->requestUserInfo();
         } catch (Exception $e) {
@@ -58,7 +60,12 @@ class oidc extends control
         $this->view->account = $user->preferred_username;
         $user->account = $user->preferred_username;
 
-        if (in_array($this->config->oidc->adminRoleName, $roles)) {
+        // Grant administrator status when any configured authority is present.
+        $adminRoleNames = $this->config->oidc->adminRoleName;
+        if (!is_array($adminRoleNames)) {
+            $adminRoleNames = array($adminRoleNames);
+        }
+        if (!empty(array_intersect($adminRoleNames, $authorities))) {
             $user->isAdmin = true;
         }
 
@@ -114,6 +121,41 @@ class oidc extends control
         }
 
         echo js::locate($target, 'parent');
+    }
+
+    /**
+     * Extract authorities from Keycloak and Casdoor access-token claims.
+     */
+    private function extractAuthorities($accessToken)
+    {
+        $authorities = array();
+
+        // Keycloak realm roles.
+        if (
+            isset($accessToken->realm_access) &&
+            isset($accessToken->realm_access->roles) &&
+            is_array($accessToken->realm_access->roles)
+        ) {
+            $authorities = $accessToken->realm_access->roles;
+        }
+
+        // Casdoor groups.
+        if (isset($accessToken->groups) && is_array($accessToken->groups)) {
+            $authorities = array_merge($authorities, $accessToken->groups);
+        }
+
+        // Casdoor roles are objects, so use their names as authorities.
+        if (isset($accessToken->roles) && is_array($accessToken->roles)) {
+            foreach ($accessToken->roles as $role) {
+                if (is_object($role) && isset($role->name)) {
+                    $authorities[] = $role->name;
+                } elseif (is_string($role)) {
+                    $authorities[] = $role;
+                }
+            }
+        }
+
+        return array_values(array_unique($authorities));
     }
 
     /**
