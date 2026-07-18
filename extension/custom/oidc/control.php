@@ -44,8 +44,7 @@ class oidc extends control
         }
 
         try {
-            $scopes=array("profile", "email");
-            $oidc->addScope($scopes);
+            $oidc->addScope($this->config->oidc->scopes);
             // $token = $oidc->requestClientCredentialsToken()->access_token;
             $oidc->authenticate();
 
@@ -57,7 +56,7 @@ class oidc extends control
             die("oidc error:" . $e->getMessage());
         }
         $this->view->name = $user->name;
-        $this->view->email = $user->email;
+        $this->view->email = $user->email ?? '';
         $this->view->account = $user->preferred_username;
         $user->account = $user->preferred_username;
 

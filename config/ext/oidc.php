@@ -7,6 +7,8 @@ $config->oidc = new stdclass();
 $config->oidc->provider_url = "";
 $config->oidc->clientId = "";
 $config->oidc->clientSecret = "";
+// OpenID Connect scopes requested during login.
+$config->oidc->scopes = array("openid", "profile", "email");
 // Role name for administrator users
 $config->oidc->adminRoleName = "zentao_admin";
 
